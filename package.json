@@ -1,0 +1,21 @@
+{
+  "name": "siri-llm-surge",
+  "version": "1.7.0",
+  "private": true,
+  "description": "iPhone Surge 模块，支持 ChatGPT 订阅与 API Key",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "module": "node build.mjs module",
+    "test": "node --test test/phone-plan.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.3"
+  },
+  "dependencies": {
+    "@nsnanocat/util": "^2.7.5"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
