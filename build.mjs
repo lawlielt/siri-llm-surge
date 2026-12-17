@@ -19,6 +19,6 @@ if (process.argv[2] !== "module") {
 	const date = git("show", "-s", "--format=%ct", rev);
 	const timestamp = new Date(Number(date) * 1000).toISOString().slice(0,19).replace("T", " ");
 	const module = renderModule({ version, date: timestamp, scriptBase: base });
-	if (!module.includes('Provider:"plan"') || module.split("script-path=" + base + "/").length !== 6) throw Error("Unexpected module format");
+	if (!module.includes('Provider:"plan"') || module.split("script-path=" + base + "/").length !== 7) throw Error("Unexpected module format");
 	writeFileSync("Siri.LLM.sgmodule", module);
 }

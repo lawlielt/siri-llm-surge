@@ -16,6 +16,11 @@ https://raw.githubusercontent.com/lawlielt/siri-llm-surge/main/Siri.LLM.sgmodule
 4. 回到模型页，点「打开本机授权页」。核对两个页面上的识别码相同，再到 OpenAI 官方页面授权 Siri LLM iPhone。复制配对结果回模型页，点「完成授权」，如出现「保存」就点保存。
 5. 点「测试连接 → 发送测试」，预期回复 pong。日常只需保持 Surge 运行。若回调卡住，先切回 a-Shell 让它恢复运行，再回 Safari。若超过 10 分钟，取消后重新发起登录。
 
+## 手机上检查模块
+
+- 在 Safari 打开[检测页](https://oauth2-open.qianwen.com/siri-llm/check)。显示 `SiriLLM.web OK` 后可[直接进入模型设置](https://oauth2-open.qianwen.com/siri-llm/model)。这两个入口需要 1.7.1 或更新版本，均由本机 Surge 处理。
+- 如果仍然看到千问网页或空白页，检查 Surge 的脚本总开关和脚本下载状态，再检查最近请求。命中 MITM 域名只说明开始解密。检测请求还应由 SiriLLM.web 响应。请勿分享含令牌的链接、请求头或 Cookie。
+
 ## 权限、隐私与费用
 
 - [OpenAI 订阅授权](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)需要本机回调。脚本只监听 127.0.0.1 的 18453 端口，匹配成功后自动结束。重新授权或切换账号时需要再次运行。请勿分享配对结果、面板链接、脚本存储或抓包记录。

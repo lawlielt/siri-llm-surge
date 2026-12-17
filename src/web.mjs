@@ -15,12 +15,14 @@ const reasonOf = error => error?.message ?? String(error);
 /**
  * 看请求落在哪个地址上。
  * @param {string} url 请求地址
- * @returns {{kind:"entry"|"page"|"api"|"missing",token?:string,action?:string}} entry 是「反馈与申诉」页面；page 是面板页面（token 是地址里带的令牌）；api 是面板接口（action 是操作名）
+ * @returns {{kind:"entry"|"page"|"api"|"missing"|"models"|"check",token?:string,action?:string}} entry 是「反馈与申诉」页面；page 是面板页面（token 是地址里带的令牌）；api 是面板接口（action 是操作名）
  */
 export function route(url) {
 	const match = /^https:\/\/[^/?#]+(\/[^?#]*)(?:\?([^#]*))?/.exec(url);
 	if (!match) return { kind: "missing" };
 	const [, path, query = ""] = match;
+	if (path === PANEL_PATH + "check" || (path === PANEL_PATH && /(?:^|&)siri_check=/.test(query))) return { kind: "check" };
+	if (path === PANEL_PATH + "model") return { kind: "models" };
 	if (path === ENTRY_PATH) return { kind: "entry" };
 	if (path === PANEL_PATH) return { kind: "page", token: /(?:^|&)t=([0-9a-f]+)(?:&|$)/.exec(query)?.[1] ?? "" };
 	if (path.startsWith(`${PANEL_PATH}api/`)) return { kind: "api", action: path.slice(PANEL_PATH.length + 4) };
@@ -86,6 +88,17 @@ export async function run() {
 		const request = globalThis.$request ?? {};
 		target = route(request.url ?? "");
 		log.debug(`设置面板请求：${request.method} ${target.kind}`);
+		if (target.kind === "check") {
+			// This probe does not read or issue a panel token and needs no browser JS.
+			return complete(respond(200, {
+				"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store",
+				"X-Content-Type-Options": "nosniff", "X-Siri-LLM": "web",
+			}, "SiriLLM.web OK\nSurge 已接管此请求。请打开模型设置。"));
+		}
+		if (target.kind === "models") {
+			const nonce = newNonce();
+			return complete(html(200, nonce, renderPanelPage({ token: issueToken(), nonce, models: true }), true));
+		}
 		if (target.kind === "entry") return complete(entry());
 		if (target.kind === "page") return complete(panel(target.token));
 		if (target.kind === "api") return complete(await api(request, target.action));

@@ -1,5 +1,5 @@
 import { ARGUMENTS, ON_OFF } from "./arguments.mjs";
-import { ENTRY_PATH, IMAGE_HOST, OAUTH_HOST, PATTERNS, SIRI_HOST } from "./constants.mjs";
+import { ENTRY_PATH, PANEL_PATH, IMAGE_HOST, OAUTH_HOST, PATTERNS, SIRI_HOST } from "./constants.mjs";
 
 const NAME = "Siri 大模型 · ChatGPT 订阅";
 const AUTHOR = "lawlielt (based on SiriLLM by baby)";
@@ -42,8 +42,14 @@ export function renderModule({ version, date, scriptBase = "" }) {
 	const argument = ARGUMENTS.map(({ name }) => `${name}="{{{${name}}}}"`).join("&");
 	const defaults = ARGUMENTS.map(({ name, value }) => `${name}:"${value}"`).join(",");
 	const descriptions = ARGUMENTS.map(({ name, desc }) => `${name}: ${desc.join("\\n")}`).join("\\n\\n");
-	const scripts = HOOKS.map(({ name, pattern, body, binary, timeout, logOnly }) => {
-		const options = ["type=http-request", `pattern=${pattern}`, ...(body ? ["requires-body=1", `max-size=${body}`] : []), ...(binary ? ["binary-body-mode=1"] : []), `timeout=${timeout}`, "engine=webview", `script-path=${at(name)}`];
+	// GET pages do not need body capture. Only the panel API needs a request body.
+	const host = OAUTH_HOST.replaceAll(".", "[.]");
+	const rules = HOOKS.flatMap(hook => hook.name !== "web" ? [hook] : [
+		{ ...hook, body: 0, pattern: `^https://${host}(?::443)?(${ENTRY_PATH}|${PANEL_PATH}(model|check)?)([?].*)?$` },
+		{ ...hook, name: "api", file: "web", pattern: `^https://${host}(?::443)?${PANEL_PATH}api/.*$` },
+	]);
+	const scripts = rules.map(({ name, file, pattern, body, binary, timeout, logOnly }) => {
+		const options = ["type=http-request", `pattern=${pattern}`, ...(body ? ["requires-body=1", `max-size=${body}`] : []), ...(binary ? ["binary-body-mode=1"] : []), `timeout=${timeout}`, "engine=webview", `script-path=${at(file || name)}`];
 		return `SiriLLM.${name} = ${options.join(", ")}, argument=${logOnly ? 'LogLevel="{{{LogLevel}}}"' : argument}`;
 	});
 	return [

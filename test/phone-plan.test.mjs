@@ -123,3 +123,38 @@ test("手机配对、续期、对话、写作、视觉、独立图像开关和�
 	assert.equal((await handleApi("state")).plan.connected,false);
 	await assert.rejects(planModels(),/登录/);
 });
+
+test("模块中的检测页、模型入口和接口分开匹配，接口保留令牌校验", async () => {
+	const { renderModule } = await import("../src/module.mjs");
+	const { run: web } = await import("../src/web.mjs");
+	const module = renderModule({ version:"test", date:"2026-12-17" });
+	const rules = [...module.matchAll(/^(SiriLLM\.\w+) = type=http-request, pattern=([^,]+), (.*)$/gm)];
+	const host = "https://oauth2-open.qianwen.com";
+	const match = url => rules.filter(([, , pattern]) => new RegExp(pattern).test(url)).map(m => m[1]);
+	for (const path of ["/gateway/oauth/banned", "/siri-llm/?t=123", "/siri-llm/check", "/siri-llm/model?test=1", ":443/siri-llm/model"])
+		assert.deepEqual(match(host+path), ["SiriLLM.web"]);
+	assert.deepEqual(match(host+"/siri-llm/api/state"), ["SiriLLM.api"]);
+	assert.deepEqual(match(host+".example.org/siri-llm/model"), []);
+	assert.doesNotMatch(rules.find(m => m[1] === "SiriLLM.web")[3], /requires-body/);
+	assert.match(rules.find(m => m[1] === "SiriLLM.api")[3], /requires-body=1/);
+	surge.reset();
+	async function get(path, method="GET") {
+		setInput({url:host+path, argument:'Provider="plan"'});
+		globalThis.$request.method = method;
+		await web();
+		return surge.done.at(-1).response;
+	}
+	for (const path of ["/siri-llm/check","/siri-llm/?siri_check=2046"]) {
+		const probe = await get(path);
+		assert.equal(probe.status,200);
+		assert.match(probe.body,/^SiriLLM.web OK/);
+		assert.equal(surge.store.has("SiriLLMPanelToken"),false);
+	}
+	const page = await get("/siri-llm/model");
+	assert.equal(page.status,200);
+	assert.match(page.body,/"models":true/);
+	assert.match(page.body,/已接通 Surge/);
+	assert.equal((await get("/siri-llm/api/state","POST")).status,401);
+	assert.equal((await get("/gateway/oauth/banned")).status,302);
+	assert.equal(surge.calls.length,0);
+});
