@@ -93,7 +93,7 @@ export async function run() {
 			return complete(respond(200, {
 				"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store",
 				"X-Content-Type-Options": "nosniff", "X-Siri-LLM": "web",
-			}, "SiriLLM.web OK\nSurge 已接管此请求。请打开模型设置。"));
+			}, "SiriLLM.web OK"));
 		}
 		if (target.kind === "models") {
 			const nonce = newNonce();
