@@ -538,9 +538,17 @@ export function client(boot) {
 	async function planAction(op) {
 		if (op === "disconnect" && !await ask("退出 ChatGPT", "这将清除本机订阅授权和最近的追问上下文。单独填写的 API 密钥会保留。", { confirm: "退出", danger: true })) return;
 		if (ui.planBusy) return;
+		let browserRandom;
+		if ((op === "start" || op === "new") && view.plan.needsRandom) {
+			try {
+				browserRandom = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(112)));
+			} catch {
+				return toast("请用 Safari 打开 HTTPS 模型页，当前浏览器没有提供安全随机数。", "bad");
+			}
+		}
 		const connectedBefore = view.plan.connected;
 		ui.planBusy = true;
-		const result = await api("plan", { op, result: op === "finish" ? ui.planResult : undefined });
+		const result = await api("plan", { op, browserRandom, result: op === "finish" ? ui.planResult : undefined });
 		ui.planBusy = false;
 		if (!result.ok) return toast(result.error, "bad");
 		ui.planLink = result.link || "";

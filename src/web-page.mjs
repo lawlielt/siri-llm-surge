@@ -1,7 +1,7 @@
 import { APP } from "./platform.mjs";
 import { client } from "./web-client.mjs";
 import { glass } from "./web-glass.mjs";
-import { FAVICON_DARK, FAVICON_LIGHT } from "./web-icon.mjs";
+import { FAVICON_LIGHT } from "./web-icon.mjs";
 import { STYLE } from "./web-style.mjs";
 
 const TITLE = "Siri 大模型";
@@ -54,8 +54,7 @@ const shell = ({ nonce, body, script = "" }) => `<!doctype html>
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="format-detection" content="telephone=no">
 <meta name="referrer" content="no-referrer">
-<link rel="icon" type="image/png" media="(prefers-color-scheme: light)" href="${FAVICON_LIGHT}">
-<link rel="icon" type="image/png" media="(prefers-color-scheme: dark)" href="${FAVICON_DARK}">
+<link rel="icon" type="image/png" href="${FAVICON_LIGHT}">
 <link rel="apple-touch-icon" href="${FAVICON_LIGHT}">
 <title>${TITLE}</title>
 <style nonce="${nonce}">${STYLE}</style>
@@ -67,8 +66,8 @@ ${script}
 </html>
 `;
 
-/** 应用标志（跟随系统深浅色切换浅色 / 深色手绘图标），用来给简单页面做个标志 */
-const LOGO = `<picture class="logo"><source media="(prefers-color-scheme: dark)" srcset="${FAVICON_DARK}"><img src="${FAVICON_LIGHT}" alt=""></picture>`;
+/** 应用标志（共用单个图标，限制设置脚本体积），用来给简单页面做个标志 */
+const LOGO = `<picture class="logo"><img src="${FAVICON_LIGHT}" alt=""></picture>`;
 
 /** 一个只有标志、大标题和一段话的简单页面 */
 const simplePage = ({ nonce, heading, lines }) =>

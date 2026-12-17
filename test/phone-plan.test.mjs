@@ -29,8 +29,13 @@ function mock(t, p, claims = {}) {
 	const now = Math.floor(Date.now()/1000);
 	const head = encoded({alg:"RS256",kid:"abc"}) + "." + encoded({iss:auth, sub:"account", aud:client,
 		nonce:p.nonce, iat:now, exp:now+1200, ...claims});
-	const jwt = head + "." + sign("sha256", Buffer.from(head), privateKey).toString("base64url");
-	const state = { answer:"pong", calls:[] };
+	let jwt = head + "." + sign("sha256", Buffer.from(head), privateKey).toString("base64url");
+	const state = { answer:"pong", calls:[], corruptSignature() {
+		const [a,b,sig] = jwt.split(".");
+		const bytes = Buffer.from(sig,"base64url");
+		bytes[0] ^= 1;
+		jwt = a+"."+b+"."+bytes.toString("base64url");
+	} };
 	function request(req, cb) {
 		state.calls.push(req);
 		const respond = x => cb(null, {status:200}, typeof x === "string" ? x : JSON.stringify(x));
@@ -157,4 +162,47 @@ test("模块中的检测页、模型入口和接口分开匹配，接口保留�
 	assert.equal((await get("/siri-llm/api/state","POST")).status,401);
 	assert.equal((await get("/gateway/oauth/banned")).status,302);
 	assert.equal(surge.calls.length,0);
+});
+
+function simulateEngine(t, crypto) {
+	const descriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+	Object.defineProperty(globalThis, "crypto", { value: crypto, configurable:true });
+	t.after(() => Object.defineProperty(globalThis, "crypto", descriptor));
+}
+test("Surge 仅提供 getRandomValues 时也能完成 PKCE、验签、续期和登出", async t => {
+	surge.reset();
+	simulateEngine(t, { getRandomValues: crypto.getRandomValues.bind(crypto) });
+	const p = await begin();
+	assert.match(p.host, /^urn:uuid:[a-f0-9-]{36}$/);
+	mock(t,p);
+	assert.equal((await plan("finish",pair(p))).ok,true);
+	assert.deepEqual(await planModels(),["phone-gpt"]);
+	assert.equal((await plan("disconnect")).revoked,true);
+});
+test("Surge 缺少 crypto 时只接受浏览器提供的完整随机材料，续期不依赖浏览器", async t => {
+	surge.reset();
+	const browserRandom = Array.from(crypto.getRandomValues(new Uint8Array(112)));
+	simulateEngine(t, undefined);
+	assert.equal((await handleApi("state")).plan.needsRandom, true);
+	assert.equal((await plan("start")).ok,false);
+	const start = bytes => handleApi("plan",JSON.stringify({op:"new",browserRandom:bytes}));
+	assert.equal((await start(browserRandom.slice(1))).ok,false);
+	const res = await start(browserRandom);
+	const p = JSON.parse(Buffer.from(new URL(res.link).hash.slice(1),"base64url"));
+	assert.equal(p.verifier,undefined);
+	assert.doesNotMatch(JSON.stringify(res),/browserRandom|code_verifier/);
+	mock(t,p,{name:"示例用户"});
+	assert.equal((await plan("finish",pair(p))).ok,true);
+	assert.deepEqual(await planModels(),["phone-gpt"]);
+	assert.equal((await plan("disconnect")).revoked,true);
+});
+test("缺少 subtle 时篡改的 RS256 签名仍被拒绝", async t => {
+	surge.reset();
+	simulateEngine(t, { getRandomValues: crypto.getRandomValues.bind(crypto) });
+	const p = await begin();
+	const m = mock(t,p);
+	m.corruptSignature();
+	assert.match((await plan("finish",pair(p))).error,/身份验证/);
+	assert.equal((await handleApi("state")).plan.connected,false);
+	assert.ok(!m.calls.some(req=>req.url===api+"/models"));
 });

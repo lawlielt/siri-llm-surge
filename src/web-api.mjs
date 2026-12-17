@@ -277,9 +277,9 @@ async function balance() {
 	return { ok: true, balance: text ?? null, accountName: describeAccount(cfg, text) };
 }
 
-async function planAction({ op, result }) {
+async function planAction({ op, result, browserRandom }) {
 	try {
-		if (op === "start" || op === "new") return await startLogin(op === "new");
+		if (op === "start" || op === "new") return await startLogin(op === "new", browserRandom);
 		if (op === "cancel") return cancelLogin();
 		if (op === "finish") return await finishLogin(result);
 		if (op === "disconnect") return await disconnect();

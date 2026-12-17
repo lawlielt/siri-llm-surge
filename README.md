@@ -18,6 +18,8 @@ https://raw.githubusercontent.com/lawlielt/siri-llm-surge/main/Siri.LLM.sgmodule
 
 ## 手机上检查模块
 
+- 从 1.7.2 起，登录校验不依赖 Surge 提供 `crypto.subtle`。如果脚本没有安全随机数接口，Safari 会为本次登录生成随机字节。登录回调和令牌校验仍在手机上完成。更新后请关闭旧面板，从 Safari 重新打开模型页。
+
 - 在 Safari 打开[检测页](https://oauth2-open.qianwen.com/siri-llm/check)。显示 `SiriLLM.web OK` 后可[直接进入模型设置](https://oauth2-open.qianwen.com/siri-llm/model)。这两个入口需要 1.7.1 或更新版本，均由本机 Surge 处理。
 - 如果仍然看到千问网页或空白页，检查 Surge 的脚本总开关和脚本下载状态，再检查最近请求。命中 MITM 域名只说明开始解密。检测请求还应由 SiriLLM.web 响应。请勿分享含令牌的链接、请求头或 Cookie。
 

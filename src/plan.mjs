@@ -1,5 +1,8 @@
 // OAuth credentials stay in Surge's local script storage. Never put them in module
 // arguments, web state, or model-provider settings. Only fixed OpenAI hosts see them.
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { PKCS1_SHA256 } from "micro-rsa-dsa-dh/rsa.js";
 import { base64ToBytes, bytesToBase64 } from "./bytes.mjs";
 
 const issuer = "https://auth.openai.com";
@@ -15,15 +18,44 @@ const read = name => {
 const write = (name, data) => {
 	if (!globalThis.$persistentStore.write(JSON.stringify(data), key(name))) throw Error("无法保存到 Surge 本机存储。");
 };
-const random = n => bytesToBase64(crypto.getRandomValues(new Uint8Array(n))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/, "");
-const encode = s => new TextEncoder().encode(s);
-const url64 = bytes => bytesToBase64(new Uint8Array(bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-const decode = s => JSON.parse(new TextDecoder().decode(base64ToBytes(s)));
+// Surge's script context can lack subtle, Web encoders or even getRandomValues.
+// These inputs (PKCE, JWS signing input and the authorization descriptor) are ASCII.
+function encode(text) {
+	if (/[^\x00-\x7f]/.test(text)) throw Error("登录参数格式无效。");
+	return Uint8Array.from(text, ch => ch.charCodeAt(0));
+}
+const url64 = bytes => bytesToBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+function decode(text) {
+	const bytes = base64ToBytes(text);
+	const json = typeof TextDecoder === "function" ? new TextDecoder("utf-8", {fatal:true}).decode(bytes)
+		: decodeURIComponent(Array.from(bytes, b => "%" + b.toString(16).padStart(2, "0")).join(""));
+	return JSON.parse(json);
+}
+function randomSource() {
+	try { return typeof globalThis.crypto?.getRandomValues === "function" ? globalThis.crypto : null; }
+	catch { return null; }
+}
+function loginBytes(browserRandom) {
+	const source = randomSource();
+	if (source) return source.getRandomValues(new Uint8Array(112));
+	// The HTTPS settings page generates fresh bytes only when the script has no CSPRNG.
+	if (!Array.isArray(browserRandom) || browserRandom.length !== 112 ||
+		!browserRandom.every(n => Number.isInteger(n) && n >= 0 && n <= 255))
+		throw Error("请用 Safari 重新打开模型页，以获取登录所需的安全随机数。");
+	return Uint8Array.from(browserRandom);
+}
+function hostId(bytes) {
+	bytes[6] = (bytes[6] & 15) | 64;
+	bytes[8] = (bytes[8] & 63) | 128;
+	const h = bytesToHex(bytes);
+	return "urn:uuid:" + [h.slice(0,8), h.slice(8,12), h.slice(12,16), h.slice(16,20), h.slice(20)].join("-");
+}
+const formBody = fields => Object.entries(fields).map(([k,v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v)).join("&");
 const granted = scope => typeof scope === "string" && scope.split(/\s+/).includes(direct);
 export function planStatus() {
 	const saved = read("session");
 	const pending = read("pending");
-	return { pairing: pending?.until > Date.now() ? pending.state.slice(0,8) : "", connected: !!saved?.access, model: saved?.model || "", label: saved?.label || "" };
+	return { needsRandom: !randomSource(), pairing: pending?.until > Date.now() ? pending.state.slice(0,8) : "", connected: !!saved?.access, model: saved?.model || "", label: saved?.label || "" };
 }
 
 function http(url, { form, token, payload, timeout = 15, policy } = {}) {
@@ -31,7 +63,7 @@ function http(url, { form, token, payload, timeout = 15, policy } = {}) {
 	const headers = form ? { "Content-Type": "application/x-www-form-urlencoded" } : {};
 	if (token) headers.Authorization = "Bearer " + token;
 	if (payload) Object.assign(headers, { "Content-Type": "application/json", Accept: "text/event-stream" });
-	const body = form ? new URLSearchParams(form).toString() : payload ? JSON.stringify(payload) : undefined;
+	const body = form ? formBody(form) : payload ? JSON.stringify(payload) : undefined;
 	return new Promise((resolve, reject) => {
 		$httpClient[method]({ url, method: method.toUpperCase(), headers, timeout, "auto-redirect": false, "auto-cookie": false,
 			...(policy && { policy }), ...(body && { body }) }, (err, response, text) => {
@@ -46,19 +78,16 @@ function http(url, { form, token, payload, timeout = 15, policy } = {}) {
 	});
 }
 
-export async function startLogin(add = false) {
-	if (!globalThis.crypto?.subtle) throw Error("登录需要 Surge 的 WebView 引擎和 Web Crypto。");
+export async function startLogin(add = false, browserRandom) {
+	const bytes = loginBytes(browserRandom);
 	let host = read("host");
 	if (!host) {
-		host = "urn:uuid:" + (crypto.randomUUID?.() ?? "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
-			const n = crypto.getRandomValues(new Uint8Array(1))[0];
-			return (c === "x" ? n & 15 : (n & 3) | 8).toString(16);
-		}));
+		host = hostId(bytes.slice(96));
 		write("host", host);
 	}
 	const previous = add ? null : read("registration");
-	const state = random(24), nonce = random(24), verifier = random(48);
-	const challenge = url64(await crypto.subtle.digest("SHA-256", encode(verifier)));
+	const state = url64(bytes.subarray(0,24)), nonce = url64(bytes.subarray(24,48)), verifier = url64(bytes.subarray(48,96));
+	const challenge = url64(sha256(encode(verifier)));
 	write("pending", { state, nonce, verifier, previous, until: Date.now() + 600000 });
 	// The helper constructs the authorization URL locally; the verifier stays here.
 	return { ok: true, plan: planStatus(), link: "http://127.0.0.1:18453/#" + url64(encode(JSON.stringify({
@@ -72,8 +101,12 @@ async function validate(jwt, client, pending) {
 	if (extra !== undefined || !s || !header.kid || header.alg !== "RS256") throw Error();
 	const { keys } = await http(issuer + "/.well-known/jwks.json");
 	const jwk = keys.find(k => k.kid === header.kid && k.kty === "RSA" && (!k.use || k.use === "sig") && (!k.alg || k.alg === "RS256"));
-	const publicKey = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-	if (!await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, base64ToBytes(s), encode(h+"."+p))) throw Error();
+	if (!jwk || (jwk.key_ops && !jwk.key_ops.includes("verify")) ||
+		![h,p,s,jwk.n,jwk.e].every(x => typeof x === "string" && /^[A-Za-z0-9_-]+$/.test(x))) throw Error();
+	const modulus = base64ToBytes(jwk.n);
+	if (modulus.length < 256 || (modulus.length === 256 && modulus[0] < 128) || modulus.length > 1024) throw Error();
+	const publicKey = { n: BigInt("0x" + bytesToHex(modulus)), e: BigInt("0x" + bytesToHex(base64ToBytes(jwk.e))) };
+	if (!PKCS1_SHA256.verify(publicKey, encode(h+"."+p), base64ToBytes(s))) throw Error();
 	const id = decode(p);
 	const audience = Array.isArray(id.aud) ? id.aud : [id.aud];
 	const now = Date.now()/1000;
@@ -145,7 +178,8 @@ async function access() {
 	if (s.expires > Date.now()+90000) return s.access;
 	if (!s.refresh) throw Error("请在模型页重新授权。");
 	if (read("lock")?.until > Date.now()) throw Error("正在更新授权，请稍后重试。");
-	const id = random(16);
+	// Local concurrency marker only. It is never used as a credential or sent over HTTP.
+	const id = globalThis.$script?.sessionID || Date.now() + "-" + Math.random();
 	write("lock", { id, until:Date.now()+25000 });
 	try {
 		await new Promise(resolve => setTimeout(resolve, 80));
